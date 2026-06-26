@@ -19,46 +19,10 @@ map.getView().fit([586601.279360, 7782671.016474, 603832.093482, 7791562.626474]
     var isSmallScreen = window.innerWidth < 650;
 
 ////controls container
-
-    //top left container
-    var topLeftContainer = new ol.control.Control({
-        element: (() => {
-            var topLeftContainer = document.createElement('div');
-            topLeftContainer.id = 'top-left-container';
-            return topLeftContainer;
-        })(),
+    var containerIds = ['top-left-container', 'bottom-left-container', 'top-right-container', 'bottom-right-container'];
+    containerIds.forEach(function(id) {
+        map.addControl(createContainerControl(id));
     });
-    map.addControl(topLeftContainer)
-
-    //bottom left container
-    var bottomLeftContainer = new ol.control.Control({
-        element: (() => {
-            var bottomLeftContainer = document.createElement('div');
-            bottomLeftContainer.id = 'bottom-left-container';
-            return bottomLeftContainer;
-        })(),
-    });
-    map.addControl(bottomLeftContainer)
-  
-    //top right container
-    var topRightContainer = new ol.control.Control({
-        element: (() => {
-            var topRightContainer = document.createElement('div');
-            topRightContainer.id = 'top-right-container';
-            return topRightContainer;
-        })(),
-    });
-    map.addControl(topRightContainer)
-
-    //bottom right container
-    var bottomRightContainer = new ol.control.Control({
-        element: (() => {
-            var bottomRightContainer = document.createElement('div');
-            bottomRightContainer.id = 'bottom-right-container';
-            return bottomRightContainer;
-        })(),
-    });
-    map.addControl(bottomRightContainer)
 
 //popup
 var container = document.getElementById('popup');
@@ -172,61 +136,21 @@ function onPointerMove(evt) {
     }
     var pixel = map.getEventPixel(evt.originalEvent);
     var coord = evt.coordinate;
-    var currentFeature;
-    var currentLayer;
-    var currentFeatureKeys;
-    var clusteredFeatures;
-    var clusterLength;
-    var popupText = '<ul>';
-    map.forEachFeatureAtPixel(pixel, function(feature, layer) {
-        if (layer && feature instanceof ol.Feature && (layer.get("interactive") || layer.get("interactive") == undefined)) {
-            var doPopup = false;
-            for (k in layer.get('fieldImages')) {
-                if (layer.get('fieldImages')[k] != "Hidden") {
-                    doPopup = true;
-                }
-            }
-            currentFeature = feature;
-            currentLayer = layer;
-            clusteredFeatures = feature.get("features");
-            if (clusteredFeatures) {
-				clusterLength = clusteredFeatures.length;
-			}
-            if (typeof clusteredFeatures !== "undefined") {
-                if (doPopup) {
-                    for(var n=0; n<clusteredFeatures.length; n++) {
-                        currentFeature = clusteredFeatures[n];
-                        currentFeatureKeys = currentFeature.getKeys();
-                        popupText += '<li><table>'
-                        popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
-                        popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                        popupText += '</table></li>';    
-                    }
-                }
-            } else {
-                currentFeatureKeys = currentFeature.getKeys();
-                if (doPopup) {
-                    popupText += '<li><table>';
-                    popupText += '<a>' + '<b>' + layer.get('popuplayertitle') + '</b>' + '</a>';
-                    popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                    popupText += '</table></li>';
-                }
-            }
-        }
-    });
-    if (popupText == '<ul>') {
-        popupText = '';
-    } else {
-        popupText += '</ul>';
-    }
-    
+
+    var result = buildPopupContent(map, pixel);
+    var popupText = result.popupText;
+    var currentFeature = result.currentFeature;
+    var currentLayer = result.currentLayer;
+    var clusteredFeatures = result.clusteredFeatures;
+    var clusterLength = result.clusterLength;
+
 	if (doHighlight) {
         if (currentFeature !== highlight) {
             if (highlight) {
                 featureOverlay.getSource().removeFeature(highlight);
             }
             if (currentFeature) {
-                var featureStyle
+                var featureStyle;
                 if (typeof clusteredFeatures == "undefined") {
 					var style = currentLayer.getStyle();
 					var styleFunction = typeof style === 'function' ? style : function() { return style; };
@@ -236,7 +160,7 @@ function onPointerMove(evt) {
 				}
 
                 if (currentFeature.getGeometry().getType() == 'Point' || currentFeature.getGeometry().getType() == 'MultiPoint') {
-                    var radius
+                    var radius;
 					if (typeof clusteredFeatures == "undefined") {
 						radius = featureStyle.getImage().getRadius();
 					} else {
@@ -250,7 +174,7 @@ function onPointerMove(evt) {
                             }),
                             radius: radius
                         })
-                    })
+                    });
                 } else if (currentFeature.getGeometry().getType() == 'LineString' || currentFeature.getGeometry().getType() == 'MultiLineString') {
 
                     var featureWidth = featureStyle.getStroke().getWidth();
@@ -268,7 +192,7 @@ function onPointerMove(evt) {
                         fill: new ol.style.Fill({
                             color: '#ffff00'
                         })
-                    })
+                    });
                 }
                 featureOverlay.getSource().addFeature(currentFeature);
                 featureOverlay.setStyle(highlightStyle);
@@ -315,50 +239,10 @@ function onSingleClickFeatures(evt) {
     }
     var pixel = map.getEventPixel(evt.originalEvent);
     var coord = evt.coordinate;
-    var currentFeature;
-    var currentFeatureKeys;
-    var clusteredFeatures;
-    var popupText = '<ul>';
-    
-    map.forEachFeatureAtPixel(pixel, function(feature, layer) {
-        if (layer && feature instanceof ol.Feature && (layer.get("interactive") || layer.get("interactive") === undefined)) {
-            var doPopup = false;
-            for (var k in layer.get('fieldImages')) {
-                if (layer.get('fieldImages')[k] !== "Hidden") {
-                    doPopup = true;
-                }
-            }
-            currentFeature = feature;
-            clusteredFeatures = feature.get("features");
-            if (typeof clusteredFeatures !== "undefined") {
-                if (doPopup) {
-                    for(var n = 0; n < clusteredFeatures.length; n++) {
-                        currentFeature = clusteredFeatures[n];
-                        currentFeatureKeys = currentFeature.getKeys();
-                        popupText += '<li><table>';
-                        popupText += '<a><b>' + layer.get('popuplayertitle') + '</b></a>';
-                        popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                        popupText += '</table></li>';    
-                    }
-                }
-            } else {
-                currentFeatureKeys = currentFeature.getKeys();
-                if (doPopup) {
-                    popupText += '<li><table>';
-                    popupText += '<a><b>' + layer.get('popuplayertitle') + '</b></a>';
-                    popupText += createPopupField(currentFeature, currentFeatureKeys, layer);
-                    popupText += '</table>';
-                }
-            }
-        }
-    });
-    if (popupText === '<ul>') {
-        popupText = '';
-    } else {
-        popupText += '</ul>';
-    }
-	
-	popupContent = popupText;
+
+    var result = buildPopupContent(map, pixel);
+
+	popupContent = result.popupText;
     popupCoord = coord;
     updatePopup();
 }
@@ -599,39 +483,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
 //move controls inside containers, in order
-    //zoom
-    var zoomControl = document.getElementsByClassName('ol-zoom')[0];
-    if (zoomControl) {
-        topLeftContainerDiv.appendChild(zoomControl);
-    }
-    //geolocate
-    var geolocateControl = document.getElementsByClassName('geolocate')[0];
-    if (geolocateControl) {
-        topLeftContainerDiv.appendChild(geolocateControl);
-    }
-    //measure
-    var measureControl = document.getElementsByClassName('measure-control')[0];
-    if (measureControl) {
-        topLeftContainerDiv.appendChild(measureControl);
-    }
-    //geocoder
-    var geocoderControl = document.getElementsByClassName('ol-geocoder')[0];
-    if (geocoderControl) {
-        topLeftContainerDiv.appendChild(geocoderControl);
-    }
-    //search layer
-    var searchLayerControl = document.getElementsByClassName('search-layer')[0];
-    if (searchLayerControl) {
-        topLeftContainerDiv.appendChild(searchLayerControl);
-    }
-    //scale line
-    var scaleLineControl = document.getElementsByClassName('ol-scale-line')[0];
-    if (scaleLineControl) {
-        scaleLineControl.className += ' ol-control';
-        bottomLeftContainerDiv.appendChild(scaleLineControl);
-    }
-    //attribution
-    var attributionControl = document.getElementsByClassName('bottom-attribution')[0];
-    if (attributionControl) {
-        bottomRightContainerDiv.appendChild(attributionControl);
-    }
+    moveControlToContainer('ol-zoom', topLeftContainerDiv);
+    moveControlToContainer('geolocate', topLeftContainerDiv);
+    moveControlToContainer('measure-control', topLeftContainerDiv);
+    moveControlToContainer('ol-geocoder', topLeftContainerDiv);
+    moveControlToContainer('search-layer', topLeftContainerDiv);
+    moveControlToContainer('ol-scale-line', bottomLeftContainerDiv, 'ol-control');
+    moveControlToContainer('bottom-attribution', bottomRightContainerDiv);
