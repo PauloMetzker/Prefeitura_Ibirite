@@ -1,3 +1,30 @@
+/**
+ * Sanitizes HTML by stripping script tags, event handlers, and dangerous elements.
+ */
+function sanitizeHTML(html) {
+    var tempDiv = document.createElement('div');
+    tempDiv.innerHTML = html;
+    var scripts = tempDiv.querySelectorAll('script, iframe, object, embed, link[rel="import"]');
+    for (var i = scripts.length - 1; i >= 0; i--) {
+        scripts[i].parentNode.removeChild(scripts[i]);
+    }
+    var allElements = tempDiv.querySelectorAll('*');
+    for (var j = 0; j < allElements.length; j++) {
+        var attrs = allElements[j].attributes;
+        for (var k = attrs.length - 1; k >= 0; k--) {
+            var attrName = attrs[k].name.toLowerCase();
+            if (attrName.startsWith('on') || attrs[k].value.toLowerCase().indexOf('javascript:') !== -1) {
+                allElements[j].removeAttribute(attrs[k].name);
+            }
+        }
+    }
+    return tempDiv.innerHTML;
+}
+
+function escapeHTML(str) {
+    if (!str) return '';
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 
 var map = new ol.Map({
     target: 'map',
@@ -132,7 +159,7 @@ function createPopupField(currentFeature, currentFeatureKeys, layer) {
             }
             if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - always visible" ||
                 layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
-                popupField += '<th>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</th><td>';
+                popupField += '<th>' + escapeHTML(layer.get('fieldAliases')[currentFeatureKeys[i]]) + '</th><td>';
             } else {
                 popupField += '<td colspan="2">';
             }
@@ -143,18 +170,18 @@ function createPopupField(currentFeature, currentFeatureKeys, layer) {
             }
             if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - always visible" ||
                 layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
-                popupField += '<strong>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</strong><br />';
+                popupField += '<strong>' + escapeHTML(layer.get('fieldAliases')[currentFeatureKeys[i]]) + '</strong><br />';
             }
             if (layer.get('fieldImages')[currentFeatureKeys[i]] != "ExternalResource") {
-				popupField += (currentFeature.get(currentFeatureKeys[i]) != null ? autolinker.link(currentFeature.get(currentFeatureKeys[i]).toLocaleString()) + '</td>' : '');
+				popupField += (currentFeature.get(currentFeatureKeys[i]) != null ? autolinker.link(escapeHTML(currentFeature.get(currentFeatureKeys[i]).toLocaleString())) + '</td>' : '');
 			} else {
 				var fieldValue = currentFeature.get(currentFeatureKeys[i]);
 				if (/\.(gif|jpg|jpeg|tif|tiff|png|avif|webp|svg)$/i.test(fieldValue)) {
-					popupField += (fieldValue != null ? '<img src="images/' + fieldValue.replace(/[\\\/:]/g, '_').trim() + '" /></td>' : '');
+					popupField += (fieldValue != null ? '<img src="images/' + encodeURI(fieldValue.replace(/[\\\/:]/g, '_').trim()) + '" /></td>' : '');
 				} else if (/\.(mp4|webm|ogg|avi|mov|flv)$/i.test(fieldValue)) {
-					popupField += (fieldValue != null ? '<video controls><source src="images/' + fieldValue.replace(/[\\\/:]/g, '_').trim() + '" type="video/mp4">Il tuo browser non supporta il tag video.</video></td>' : '');
+					popupField += (fieldValue != null ? '<video controls><source src="images/' + encodeURI(fieldValue.replace(/[\\\/:]/g, '_').trim()) + '" type="video/mp4">Il tuo browser non supporta il tag video.</video></td>' : '');
 				} else {
-					popupField += (fieldValue != null ? autolinker.link(fieldValue.toLocaleString()) + '</td>' : '');
+					popupField += (fieldValue != null ? autolinker.link(escapeHTML(fieldValue.toLocaleString())) + '</td>' : '');
 				}
 			}
             popupText += '<tr>' + popupField + '</tr>';
@@ -395,7 +422,7 @@ function onSingleClickWMS(evt) {
                 });
 
                 Promise.race([
-                    fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(url)),
+                    fetch(url),
                     timeoutPromise
                 ])
                 .then((response) => {
@@ -404,19 +431,21 @@ function onSingleClickWMS(evt) {
                     }
                 })
                 .then((html) => {
-                    if (html.indexOf('<table') !== -1) {
-                        popupContent += '<a><b>' + wmsTitle + '</b></a>';
-                        popupContent += html + '<p></p>';
+                    if (html && html.indexOf('<table') !== -1) {
+                        var sanitized = sanitizeHTML(html);
+                        popupContent += '<a><b>' + escapeHTML(wmsTitle) + '</b></a>';
+                        popupContent += sanitized + '<p></p>';
                         updatePopup();
                     }
                 })
-                // .catch((error) => {
-				// })
+                .catch((error) => {
+                    console.warn('WMS GetFeatureInfo request failed:', error.message);
+                })
                 .finally(() => {
                     setTimeout(() => {
                         var loaderIcon = document.querySelector('#lds-roller');
-						loaderIcon.remove();
-                    }, 500); // (0.5 second)	
+                        if (loaderIcon) { loaderIcon.remove(); }
+                    }, 500); // (0.5 second)
                 });
             }
         }
