@@ -366,7 +366,8 @@ function fnc_regexp_replace(values, context) {
 
 function fnc_regexp_substr(values, context) {
     if ( !values[0] ) { return null; }
-    return String(values[0]).match(RegExp(values[1]))[0];
+    var match = String(values[0]).match(RegExp(values[1]));
+    return match ? match[0] : null;
 };
 
 function fnc_substr(values, context) {
