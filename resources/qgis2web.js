@@ -90,7 +90,13 @@ function getPopupFields(layerList, layer) {
     // Determine the index that the layer will have in the popupLayers Array,
     // if the layersList contains more items than popupLayers then we need to
     // adjust the index to take into account the base maps group
+    if (typeof popupLayers === 'undefined') {
+        return NO_POPUP;
+    }
     var idx = layersList.indexOf(layer) - (layersList.length - popupLayers.length);
+    if (idx < 0 || idx >= popupLayers.length) {
+        return NO_POPUP;
+    }
     return popupLayers[idx];
 }
 
@@ -120,32 +126,35 @@ var doHover = true;
 
 function createPopupField(currentFeature, currentFeatureKeys, layer) {
     var popupText = '';
+    var fieldLabels = layer.get('fieldLabels') || {};
+    var fieldAliases = layer.get('fieldAliases') || {};
+    var fieldImages = layer.get('fieldImages') || {};
     for (var i = 0; i < currentFeatureKeys.length; i++) {
         if (currentFeatureKeys[i] != 'geometry') {
             var popupField = '';
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "hidden field") {
+            if (fieldLabels[currentFeatureKeys[i]] == "hidden field") {
                 continue;
-            } else if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
+            } else if (fieldLabels[currentFeatureKeys[i]] == "inline label - visible with data") {
                 if (currentFeature.get(currentFeatureKeys[i]) == null) {
                     continue;
                 }
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - always visible" ||
-                layer.get('fieldLabels')[currentFeatureKeys[i]] == "inline label - visible with data") {
-                popupField += '<th>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</th><td>';
+            if (fieldLabels[currentFeatureKeys[i]] == "inline label - always visible" ||
+                fieldLabels[currentFeatureKeys[i]] == "inline label - visible with data") {
+                popupField += '<th>' + fieldAliases[currentFeatureKeys[i]] + '</th><td>';
             } else {
                 popupField += '<td colspan="2">';
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
+            if (fieldLabels[currentFeatureKeys[i]] == "header label - visible with data") {
                 if (currentFeature.get(currentFeatureKeys[i]) == null) {
                     continue;
                 }
             }
-            if (layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - always visible" ||
-                layer.get('fieldLabels')[currentFeatureKeys[i]] == "header label - visible with data") {
-                popupField += '<strong>' + layer.get('fieldAliases')[currentFeatureKeys[i]] + '</strong><br />';
+            if (fieldLabels[currentFeatureKeys[i]] == "header label - always visible" ||
+                fieldLabels[currentFeatureKeys[i]] == "header label - visible with data") {
+                popupField += '<strong>' + fieldAliases[currentFeatureKeys[i]] + '</strong><br />';
             }
-            if (layer.get('fieldImages')[currentFeatureKeys[i]] != "ExternalResource") {
+            if (fieldImages[currentFeatureKeys[i]] != "ExternalResource") {
 				popupField += (currentFeature.get(currentFeatureKeys[i]) != null ? autolinker.link(currentFeature.get(currentFeatureKeys[i]).toLocaleString()) + '</td>' : '');
 			} else {
 				var fieldValue = currentFeature.get(currentFeatureKeys[i]);
@@ -235,12 +244,19 @@ function onPointerMove(evt) {
 					featureStyle = currentLayer.getStyle().toString();
 				}
 
-                if (currentFeature.getGeometry().getType() == 'Point' || currentFeature.getGeometry().getType() == 'MultiPoint') {
-                    var radius
+                var geomType = currentFeature.getGeometry() ? currentFeature.getGeometry().getType() : null;
+                if (geomType == 'Point' || geomType == 'MultiPoint') {
+                    var radius = 10;
 					if (typeof clusteredFeatures == "undefined") {
-						radius = featureStyle.getImage().getRadius();
+						var img = featureStyle && featureStyle.getImage ? featureStyle.getImage() : null;
+						if (img && typeof img.getRadius === 'function') {
+							radius = img.getRadius();
+						}
 					} else {
-						radius = parseFloat(featureStyle.split('radius')[1].split(' ')[1]) + clusterLength;
+						var parts = typeof featureStyle === 'string' ? featureStyle.split('radius') : [];
+						if (parts.length > 1) {
+							radius = parseFloat(parts[1].split(' ')[1]) + clusterLength;
+						}
 					}
 
                     highlightStyle = new ol.style.Style({
@@ -251,9 +267,13 @@ function onPointerMove(evt) {
                             radius: radius
                         })
                     })
-                } else if (currentFeature.getGeometry().getType() == 'LineString' || currentFeature.getGeometry().getType() == 'MultiLineString') {
+                } else if (geomType == 'LineString' || geomType == 'MultiLineString') {
 
-                    var featureWidth = featureStyle.getStroke().getWidth();
+                    var featureWidth = 1;
+                    var stroke = featureStyle && featureStyle.getStroke ? featureStyle.getStroke() : null;
+                    if (stroke && typeof stroke.getWidth === 'function') {
+                        featureWidth = stroke.getWidth();
+                    }
 
                     highlightStyle = new ol.style.Style({
                         stroke: new ol.style.Stroke({
@@ -399,23 +419,27 @@ function onSingleClickWMS(evt) {
                     timeoutPromise
                 ])
                 .then((response) => {
-                    if (response.ok) {
-                        return response.text();
+                    if (!response.ok) {
+                        throw new Error('WMS request failed: ' + response.status);
                     }
+                    return response.text();
                 })
                 .then((html) => {
-                    if (html.indexOf('<table') !== -1) {
+                    if (html && html.indexOf('<table') !== -1) {
                         popupContent += '<a><b>' + wmsTitle + '</b></a>';
                         popupContent += html + '<p></p>';
                         updatePopup();
                     }
                 })
-                // .catch((error) => {
-				// })
+                .catch((error) => {
+                    console.error('WMS popup request error:', error.message || error);
+                })
                 .finally(() => {
                     setTimeout(() => {
                         var loaderIcon = document.querySelector('#lds-roller');
-						loaderIcon.remove();
+                        if (loaderIcon) {
+                            loaderIcon.remove();
+                        }
                     }, 500); // (0.5 second)	
                 });
             }
@@ -505,6 +529,10 @@ var geolocateOverlay = new ol.layer.Vector({
   source: new ol.source.Vector({
     features: [accuracyFeature, positionFeature]
   })
+});
+
+geolocation.on('error', function(error) {
+    console.error('Geolocation error:', error.message);
 });
 
 geolocation.setTracking(true);
